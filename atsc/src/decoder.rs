@@ -122,9 +122,10 @@ impl fmt::Debug for Decoder {
         formatter
             .debug_struct("Decoder")
             .field("fft_planner_initialized", &self.fft_planner.is_some())
-            .field("fft_buffer", &self.fft_buffer)
-            .field("frame_output", &self.frame_output)
-            .field("rle_runs", &self.rle_runs)
+            // Scratch buffers can hold megabytes; report sizes, not contents.
+            .field("fft_buffer_capacity", &self.fft_buffer.capacity())
+            .field("frame_output_capacity", &self.frame_output.capacity())
+            .field("rle_runs_capacity", &self.rle_runs.capacity())
             .finish_non_exhaustive()
     }
 }

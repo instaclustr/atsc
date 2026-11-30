@@ -226,7 +226,7 @@ fn main() {
         }
         Err(err) => panic!(
             "Failed to retrieve metadata of {:?}, err: {err}",
-            &args.input
+            args.input
         ),
     }
 }

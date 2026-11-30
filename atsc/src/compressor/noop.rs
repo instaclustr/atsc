@@ -22,12 +22,15 @@ use crate::{
 use bincode::{Decode, Encode};
 use log::{debug, info};
 
-// 250 to optimize bincode encoding, since it checks for <251 for u8
-const NOOP_COMPRESSOR_ID: u8 = 250;
+// Lossless payloads use a new ID so that payloads written by 0.7 (ID 250, rounded i64 values)
+// are rejected with a clear error instead of being misread as f64 samples.
+const NOOP_COMPRESSOR_ID: u8 = 249;
+
+/// Stores samples verbatim. Lossless: decoding returns exactly the encoded values.
 #[derive(Encode, Decode, PartialEq, Debug, Clone)]
 pub struct Noop {
     pub id: u8,
-    pub data: Vec<i64>,
+    pub data: Vec<f64>,
 }
 
 impl Noop {
@@ -38,16 +41,9 @@ impl Noop {
             data: Vec::with_capacity(sample_count),
         }
     }
-    pub fn optimize(data: &[f64]) -> Vec<i64> {
-        let mut out_vec = Vec::with_capacity(data.len());
-        for &element in data {
-            out_vec.push(element.round() as i64);
-        }
-        out_vec
-    }
 
     pub fn compress(&mut self, data: &[f64]) {
-        self.data = Noop::optimize(data);
+        self.data = data.to_vec();
         debug!(
             "Compressed {} elements into {} elements!",
             data.len(),
@@ -80,7 +76,7 @@ impl Noop {
         bincode::encode_to_vec(self, config).unwrap()
     }
 
-    pub fn to_data(&self, _frame_size: usize) -> Vec<i64> {
+    pub fn to_data(&self, _frame_size: usize) -> Vec<f64> {
         self.data.clone()
     }
 
@@ -91,7 +87,7 @@ impl Noop {
         output: &mut Vec<f64>,
     ) -> Result<(), DecodeError> {
         reserve_decode(output, self.data.len(), "Noop output")?;
-        output.extend(self.data.iter().map(|&value| value as f64));
+        output.extend_from_slice(&self.data);
         Ok(())
     }
 }
@@ -107,20 +103,8 @@ pub fn noop_compressor(data: &[f64]) -> CompressorResult {
     info!("Initializing bounded Noop Compressor");
     let mut compressor = Noop::new(data.len());
     compressor.compress(data);
-    let error = data
-        .iter()
-        .zip(&compressor.data)
-        .map(|(original, encoded)| {
-            let reconstructed = *encoded as f64;
-            if *original == reconstructed {
-                0.0
-            } else {
-                ((reconstructed - original) / original).abs()
-            }
-        })
-        .sum::<f64>()
-        / data.len() as f64;
-    CompressorResult::new(compressor.to_bytes(), error)
+    // Samples are stored verbatim, so the reconstruction error is exactly zero.
+    CompressorResult::new(compressor.to_bytes(), 0.0)
 }
 
 pub fn noop_to_data(sample_number: usize, compressed_data: &[u8]) -> Vec<f64> {
@@ -139,7 +123,7 @@ mod tests {
     #[test]
     fn test_noop() {
         let vector1 = vec![1.0, 1.0, 1.0, 1.0, 1.0];
-        assert_eq!(noop(&vector1), [250, 5, 2, 2, 2, 2, 2]);
+        assert_eq!(noop(&vector1)[..2], [249, 5]);
     }
 
     #[test]
@@ -161,12 +145,17 @@ mod tests {
     }
 
     #[test]
-    fn test_optimize() {
-        // Test case with floating-point numbers that have fractional parts
-        let input_data = [1.5, 2.7, 3.3, 4.9];
-        let expected_output = [2, 3, 3, 5];
+    fn test_lossless_fractional_values() {
+        let input = [0.37, 0.5, -2.75, 1e-9, 123456.789];
+        let bytes = noop(&input);
+        assert_eq!(noop_to_data(input.len(), &bytes), input);
+        assert_eq!(noop_compressor(&input).error, 0.0);
+    }
 
-        let result = Noop::optimize(&input_data);
-        assert_eq!(result, expected_output);
+    #[test]
+    fn test_legacy_payload_id_is_rejected() {
+        let mut bytes = noop(&[1.0]);
+        bytes[0] = 250;
+        assert!(Noop::try_decompress(&bytes).is_err());
     }
 }

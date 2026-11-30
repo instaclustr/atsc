@@ -59,7 +59,7 @@ impl FrequencyPoint {
     pub fn to_inv_complex(self) -> Complex<f32> {
         Complex {
             re: self.freq_real,
-            im: self.freq_img * -1.0,
+            im: -self.freq_img,
         }
     }
 
@@ -104,9 +104,9 @@ impl Ord for FrequencyPoint {
         if self == other {
             Ordering::Equal
         } else if c1.norm() > c2.norm() {
-            return Ordering::Greater;
+            Ordering::Greater
         } else {
-            return Ordering::Less;
+            Ordering::Less
         }
     }
 }

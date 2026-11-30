@@ -123,19 +123,13 @@ impl CompressedStream {
             _ => compressor_frame.compress_bounded_with_policy(chunk, max_error, policy)?,
         }
         compressor_frame.close();
+        self.header.try_add_frame()?;
         self.data_frames.push(compressor_frame);
-        self.header
-            .try_add_frame()
-            .expect("preflighted BRO v1 frame insertion must succeed");
         Ok(())
     }
 
+    /// The header's frame counter is the single source of truth for the frame limit.
     fn ensure_frame_available(&self) -> Result<(), EncodeError> {
-        if self.data_frames.len() >= usize::from(u8::MAX) {
-            return Err(EncodeError::FrameLimitExceeded {
-                limit: usize::from(u8::MAX),
-            });
-        }
         self.header.ensure_frame_available()
     }
 

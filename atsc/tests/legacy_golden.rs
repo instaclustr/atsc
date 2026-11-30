@@ -5,16 +5,18 @@ use tempfile::tempdir;
 
 /// (fixture, codec, -c level, byte length, FNV-1a 64) of the legacy CLI output
 /// of main fd6b3c7 (`atsc <fixture>.wbro --compressor <codec> -c <level>`).
+/// The `noop` rows are the exception: 0.8 stores samples losslessly as f64
+/// (payload ID 249) instead of rounding to i64, so their bytes are pinned to 0.8.
 const MAIN_OUTPUTS: [(&str, &str, &str, usize, u64); 39] = [
     ("memory_used", "auto", "0", 5307, 0x9d40926f6905087c),
-    ("memory_used", "noop", "0", 11534, 0x31ff092a21f76d3c),
+    ("memory_used", "noop", "0", 18434, 0x311c372a4ff4381b),
     ("memory_used", "fft", "0", 2114, 0x2ff7b721dc752449),
     ("memory_used", "constant", "0", 36, 0x1af79d43283bfa53),
     ("memory_used", "polynomial", "0", 5513, 0x79de8f96289d8d1c),
     ("memory_used", "idw", "0", 5513, 0xb91afc850298b6ca),
     ("memory_used", "rle", "0", 9898, 0x490a33206340f3d5),
     ("uptime", "auto", "0", 36, 0xfb0c95afe5c82742),
-    ("uptime", "noop", "0", 2335, 0xb8a1467019baa0db),
+    ("uptime", "noop", "0", 18442, 0xc61f63cdff31c0ae),
     ("uptime", "fft", "0", 267, 0x50254805d318bddd),
     ("uptime", "constant", "0", 28, 0xf1e0938c2783eb3f),
     ("uptime", "polynomial", "0", 66, 0x8868b489ec08f7e3),
@@ -31,8 +33,8 @@ const MAIN_OUTPUTS: [(&str, &str, &str, usize, u64); 39] = [
         "go_gc_heap_goal_bytes",
         "noop",
         "0",
-        14811,
-        0x82f94c11a392c436,
+        23670,
+        0x5e4ed8e90019f07d,
     ),
     (
         "go_gc_heap_goal_bytes",

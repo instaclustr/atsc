@@ -22,7 +22,7 @@ use std::{error, fmt, io, result};
 
 #[cfg(test)]
 use crate::read::is_wavbrro_file;
-use crate::write::write_wavbrro_file;
+use crate::write::{try_write_wavbrro_file, write_wavbrro_file};
 
 const MAX_CHUNK_SIZE: usize = 2048;
 const FILE_HEADER_LEN: usize = 12;
@@ -165,6 +165,12 @@ impl WavBrro {
 
         let archived = validate_archived(&body, limits)?;
         archived_samples(archived)
+    }
+
+    /// Writes `data` as a WAVBRRO file, returning IO errors instead of panicking.
+    pub fn try_to_file_with_data(file_path: &Path, data: &[f64]) -> Result<(), Error> {
+        let bytes = WavBrro::from_slice(data).to_bytes();
+        try_write_wavbrro_file(file_path, &bytes).map_err(Error::IoError)
     }
 
     // TODO: This will panic left and right, make it right

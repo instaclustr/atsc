@@ -245,35 +245,20 @@ fn infallible_bounded_stream_wrapper_still_panics_on_non_bound_errors_without_co
 }
 
 #[test]
-fn fractional_noop_is_rejected_by_a_zero_error_bound_without_changing_payload_bytes() {
-    let samples = [0.0, 1.5, -2.0];
-    let legacy_payload = Compressor::Noop.compress(&samples);
+fn fractional_noop_is_lossless_and_meets_a_zero_error_bound() {
+    let samples = [0.0, 1.5, -2.0, 0.37];
 
-    let error = Compressor::Noop
+    let payload = Compressor::Noop
         .try_compress_bounded(&samples, 0.0)
-        .expect_err("rounded fractional input is not lossless");
+        .expect("Noop stores samples verbatim");
 
-    assert!(matches!(
-        error,
-        EncodeError::ErrorBoundNotMet {
-            codec: Compressor::Noop,
-            requested: 0.0,
-            actual,
-        } if actual.is_finite() && actual > 0.0
-    ));
-    assert_eq!(Compressor::Noop.compress(&samples), legacy_payload);
-}
-
-#[test]
-fn exact_integer_noop_meets_a_zero_error_bound_with_legacy_bytes() {
-    let samples = [0.0, 1.0, -2.0, 9.0];
-    let legacy_payload = Compressor::Noop.compress(&samples);
-
-    let bounded_payload = Compressor::Noop
-        .try_compress_bounded(&samples, 0.0)
-        .expect("integer-valued Noop input must reconstruct exactly");
-
-    assert_eq!(bounded_payload, legacy_payload);
+    assert_eq!(payload, Compressor::Noop.compress(&samples));
+    assert_eq!(
+        Compressor::Noop
+            .try_decompress(samples.len(), &payload)
+            .unwrap(),
+        samples
+    );
 }
 
 #[test]

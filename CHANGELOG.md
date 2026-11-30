@@ -2,8 +2,15 @@
 
 ## 0.8.0
 
-BRO v1 stays wire compatible: streams written by 0.7 decode unchanged, and
-0.8 writes the same BRO v1 layout, bincode configuration, and codec IDs.
+BRO v1 keeps its layout and bincode configuration, and streams written by 0.7
+decode unchanged, with one exception: **Noop is now lossless.** It stores
+samples verbatim as f64 under a new payload ID (249) instead of rounding them to
+i64 (ID 250). 0.7 Noop frames are rejected with a decode error rather than
+misread, and Noop output is about 8 bytes per sample. Re-encode any 0.7 files
+that use `--compressor noop`.
+
+`--fields` now accepts exactly two names (`TIME,VALUE`); extra names are a usage
+error instead of being silently ignored.
 
 ### Library
 

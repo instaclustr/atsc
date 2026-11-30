@@ -89,7 +89,7 @@ pub fn start_day_ts(dt: DateTime<Utc>) -> i64 {
 /// # use vsri::Vsri;
 /// let vsri = Vsri::get_sample_location("metric_name", 5);
 /// ```
-
+///
 /// Index Structure
 /// index_name: Name of the index file we are indexing
 /// min_ts: the minimum TS available in this file
@@ -461,8 +461,8 @@ impl Vsri {
         let mut min_ts = 0;
         let mut max_ts = 0;
         let mut segments: Vec<[i32; 4]> = Vec::new();
-        let mut i = 1; // Line 1,2 are not segments.
-        for line in reader.lines() {
+        // Line 1,2 are not segments.
+        for (i, line) in (1..).zip(reader.lines()) {
             let line = line?;
             match i {
                 1 => {
@@ -480,7 +480,6 @@ impl Vsri {
                     segments.push(values.try_into().unwrap());
                 }
             }
-            i += 1;
         }
         Ok(Vsri {
             index_file: filename.to_string(),

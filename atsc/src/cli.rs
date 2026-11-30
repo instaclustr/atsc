@@ -626,16 +626,7 @@ fn decompress_file(input: &Path, output: &Path, verbose: bool) -> Result<(), Cli
 }
 
 fn write_wbro(output: &Path, data: &[f64]) -> Result<(), CliError> {
-    let mut wbro = WavBrro::new();
-    for sample in data {
-        wbro.add_sample(*sample);
-    }
-    let payload = wbro.to_bytes();
-    let mut bytes = Vec::with_capacity(12 + payload.len());
-    bytes.extend_from_slice(b"WBRO0000WBRO");
-    bytes.extend_from_slice(&payload);
-    fs::write(output, bytes)?;
-    Ok(())
+    WavBrro::try_to_file_with_data(output, data).map_err(map_wavbrro_error)
 }
 
 fn read_stream(input: &Path) -> Result<CompressedStream, CliError> {
