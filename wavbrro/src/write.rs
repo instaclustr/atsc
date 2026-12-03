@@ -14,22 +14,21 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-use std::fs;
-use std::io;
+use std::fs::File;
+use std::io::{self, Write};
 use std::path::Path;
 
-/// Magic header that precedes every WAVBRRO body on disk.
-pub const WAVBRRO_HEADER: [u8; 12] = *b"WBRO0000WBRO";
+/// Header written in front of every WAVBRRO body: magic, format marker, magic.
+pub const FILE_HEADER: [u8; 12] = *b"WBRO0001WBRO";
 
-/// Writes `header + content` to `file_path`, returning IO errors to the caller.
+/// Writes `FILE_HEADER` followed by an archived WAVBRRO body.
 pub fn try_write_wavbrro_file(file_path: &Path, content: &[u8]) -> io::Result<()> {
-    let mut bytes = Vec::with_capacity(WAVBRRO_HEADER.len() + content.len());
-    bytes.extend_from_slice(&WAVBRRO_HEADER);
-    bytes.extend_from_slice(content);
-    fs::write(file_path, bytes)
+    let mut file = File::create(file_path)?;
+    file.write_all(&FILE_HEADER)?;
+    file.write_all(content)
 }
 
 /// Panicking variant of [`try_write_wavbrro_file`].
 pub fn write_wavbrro_file(file_path: &Path, content: &[u8]) {
-    try_write_wavbrro_file(file_path, content).expect("Can't write WAVBRRO file!");
+    try_write_wavbrro_file(file_path, content).expect("Fail to write WAVBRRO file");
 }
