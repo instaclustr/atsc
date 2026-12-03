@@ -197,7 +197,7 @@ impl WavBrro {
     }
 }
 
-fn check_file_header(header: &[u8; FILE_HEADER_LEN]) -> Result<(), Error> {
+pub(crate) fn check_file_header(header: &[u8; FILE_HEADER_LEN]) -> Result<(), Error> {
     if header[..4] != FILE_HEADER[..4] || header[8..] != FILE_HEADER[8..] {
         return Err(Error::FormatError);
     }
@@ -355,7 +355,10 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> result::Result<(), fmt::Error> {
         match *self {
             Error::IoError(ref err) => err.fmt(formatter),
-            Error::FormatError => formatter.write_str("Wrong WAVBRRO file!"),
+            Error::FormatError => formatter.write_str(
+                "Wrong WAVBRRO file! Expected the WBRO0001WBRO header; files written by older \
+                 releases (rkyv 0.7 body, any other marker in bytes 4..8) are no longer supported",
+            ),
             Error::LegacyFormat => formatter.write_str(
                 "WAVBRRO file uses the legacy rkyv 0.7 WBRO body (header marker 0000), which is \
                  no longer supported; regenerate it from the source data",
@@ -591,10 +594,47 @@ mod tests {
         for header in [
             b"WBROABCDWBRO",
             b"WBRO0002WBRO",
+            // A spec-style header whose bytes 4..8 held the sample count text.
+            b"WBRO0042WBRO",
             b"XBRO0001WBRO",
             b"WBRO0001WBRX",
         ] {
             assert!(matches!(read_with_header(header), Err(Error::FormatError)));
+        }
+    }
+
+    #[test]
+    fn unknown_marker_error_mentions_legacy_files() {
+        let error = read_with_header(b"WBRO0042WBRO").unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("Wrong WAVBRRO file"), "{message}");
+        assert!(message.contains("rkyv 0.7"), "{message}");
+    }
+
+    #[test]
+    fn public_file_helpers_apply_the_header_check() {
+        use crate::read::read_wavbrro_file;
+
+        let temp = tempfile::tempdir().unwrap();
+        let body = WavBrro::from_slice(&[1.0, 2.0]).to_bytes();
+        for (header, accepted) in [
+            (b"WBRO0001WBRO", true),
+            (b"WBRO0000WBRO", false),
+            (b"WBROABCDWBRO", false),
+            (b"XBRO0001WBRO", false),
+        ] {
+            let path = temp.path().join("helpers.wbro");
+            let mut file = header.to_vec();
+            file.extend_from_slice(&body);
+            std::fs::write(&path, &file).unwrap();
+
+            assert_eq!(is_wavbrro_file(&path).unwrap(), accepted, "{header:?}");
+            let read = read_wavbrro_file(&path);
+            if accepted {
+                assert_eq!(read.unwrap().as_slice(), body.as_slice());
+            } else {
+                assert_eq!(read.unwrap_err().kind(), io::ErrorKind::InvalidData);
+            }
         }
     }
 

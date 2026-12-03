@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-BRO v1 is unchanged: the same streams are written and decoded byte for byte.
+The BRO v1 wire format is unchanged: existing streams still decode, and the
+non-FFT golden outputs are byte-identical to 0.7. FFT outputs keep the same
+length and codec selection, but coefficient bits can differ across `rustfft`
+versions and architectures.
 
 ### Breaking: WBRO format
 
@@ -13,9 +16,15 @@ BRO v1 is unchanged: the same streams are written and decoded byte for byte.
   body) can no longer be read. `wavbrro` returns `Error::LegacyFormat` and the
   `atsc` CLI exits with the input-format code `5`, stating that the file must
   be regenerated. Any other marker is a format error.
-- Migration: regenerate `.wbro` files from their source data (for example with
-  `csv-compressor` or `wav2wbro`), or decompress existing `.bro` files with this
-  release, which writes the new header. BRO files do not need migration.
+- No migration tool is provided; the old WBRO format is intentionally
+  unsupported. If the source data still exists, recreate `.wbro` files from it
+  (for example with `csv-compressor` or `wav2wbro`). BRO files do not need
+  migration.
+- `wavbrro::read::is_wavbrro_file` and `read_wavbrro_file` now apply the same
+  header check as `WavBrro::from_file`: `is_wavbrro_file` returns `false` for
+  legacy or unknown markers, and `read_wavbrro_file` fails with
+  `io::ErrorKind::InvalidData`. The format error for an unknown marker now
+  mentions that older releases' files are unsupported.
 - The `atsc` CLI now writes WBRO through `wavbrro::write::try_write_wavbrro_file`
   and the shared `wavbrro::write::FILE_HEADER` instead of its own copy of the
   header.
