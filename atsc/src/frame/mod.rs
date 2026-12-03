@@ -267,19 +267,7 @@ impl CompressorFrame {
                 compressor.get_compress_bounded_results(data, requested),
             )
         } else {
-            let mut candidates: Vec<_> = AUTO_COMPRESSORS.iter().copied().enumerate().collect();
-
-            if policy == BoundPolicy::Strict && sampled {
-                let sample = &data[..data_sample];
-                candidates.sort_by_key(|(stable_rank, compressor)| {
-                    let result = compressor.get_compress_bounded_results(sample, requested);
-                    (
-                        !meets_error_bound(&result, requested),
-                        result.compressed_data.len(),
-                        *stable_rank,
-                    )
-                });
-            }
+            let candidates: Vec<_> = AUTO_COMPRESSORS.iter().copied().enumerate().collect();
 
             let mut best: Option<(usize, Compressor, CompressorResult)> = None;
             let mut smallest_above_bound: Option<(usize, Compressor, CompressorResult)> = None;

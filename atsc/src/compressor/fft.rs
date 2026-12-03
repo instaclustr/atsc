@@ -104,9 +104,9 @@ impl Ord for FrequencyPoint {
         if self == other {
             Ordering::Equal
         } else if c1.norm() > c2.norm() {
-            return Ordering::Greater;
+            Ordering::Greater
         } else {
-            return Ordering::Less;
+            Ordering::Less
         }
     }
 }

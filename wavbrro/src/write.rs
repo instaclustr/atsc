@@ -28,6 +28,7 @@ pub fn try_write_wavbrro_file(file_path: &Path, content: &[u8]) -> io::Result<()
     file.write_all(content)
 }
 
+/// Panicking variant of [`try_write_wavbrro_file`].
 pub fn write_wavbrro_file(file_path: &Path, content: &[u8]) {
     try_write_wavbrro_file(file_path, content).expect("Fail to write WAVBRRO file");
 }

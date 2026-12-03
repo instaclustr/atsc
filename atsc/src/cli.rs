@@ -37,7 +37,6 @@ use atsc::{
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use wavbrro::wavbrro::{Error as WavBrroError, ReadLimits as WavBrroReadLimits, WavBrro};
-use wavbrro::write::try_write_wavbrro_file;
 
 /// Stable process exit codes for failures handled by the CLI boundary.
 pub const EXIT_IO: i32 = 1;
@@ -627,12 +626,7 @@ fn decompress_file(input: &Path, output: &Path, verbose: bool) -> Result<(), Cli
 }
 
 fn write_wbro(output: &Path, data: &[f64]) -> Result<(), CliError> {
-    let mut wbro = WavBrro::new();
-    for sample in data {
-        wbro.add_sample(*sample);
-    }
-    try_write_wavbrro_file(output, &wbro.to_bytes())?;
-    Ok(())
+    WavBrro::try_to_file_with_data(output, data).map_err(map_wavbrro_error)
 }
 
 fn read_stream(input: &Path) -> Result<CompressedStream, CliError> {

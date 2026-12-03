@@ -19,17 +19,30 @@ env:
 
 jobs:
   build_and_test:
-    name: Ubuntu 24.04
+    strategy:
+      matrix:
+        include:
+          - name: Ubuntu 24.04 - Release
+            cargo_flags: --release
+          # Debug builds enable overflow checks and debug_assert!s that release builds skip.
+          - name: Ubuntu 24.04 - Debug
+            cargo_flags: ""
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ${{ matrix.cargo_flags }}
       - name: Check `cargo fmt` was run
         run: cargo fmt --all -- --check
       - name: Ensure that all targets compile without warnings
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked ${{ matrix.cargo_flags }} -- -D warnings
       - name: Ensure that all tests pass
-        run: cargo test --workspace --all-targets --locked
+        run: cargo test --workspace --all-targets --all-features --locked ${{ matrix.cargo_flags }}
+      # `--all-targets` does not run doctests, so they need their own step.
+      - name: Ensure that doc tests pass
+        run: cargo test --workspace --doc --all-features --locked ${{ matrix.cargo_flags }}
       - name: Ensure that the decompression benchmark compiles
         run: cargo bench -p atsc --bench decompression_bench --no-run --locked
       - name: Check dependency advisories, bans, licenses and sources

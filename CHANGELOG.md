@@ -25,8 +25,8 @@ versions and architectures.
   legacy or unknown markers, and `read_wavbrro_file` fails with
   `io::ErrorKind::InvalidData`. The format error for an unknown marker now
   mentions that older releases' files are unsupported.
-- The `atsc` CLI now writes WBRO through `wavbrro::write::try_write_wavbrro_file`
-  and the shared `wavbrro::write::FILE_HEADER` instead of its own copy of the
+- The `atsc` CLI now writes WBRO through `WavBrro::try_to_file_with_data`, which
+  uses the shared `wavbrro::write::FILE_HEADER`, instead of its own copy of the
   header.
 
 ### Toolchain and dependencies
@@ -59,8 +59,15 @@ versions and architectures.
 
 ## 0.8.0
 
-BRO v1 stays wire compatible: streams written by 0.7 decode unchanged, and
-0.8 writes the same BRO v1 layout, bincode configuration, and codec IDs.
+BRO v1 keeps its layout and bincode configuration, and streams written by 0.7
+decode unchanged, with one exception: **Noop is now lossless.** It stores
+samples verbatim as f64 under a new payload ID (249) instead of rounding them to
+i64 (ID 250). 0.7 Noop frames are rejected with a decode error rather than
+misread, and Noop output is about 8 bytes per sample. Re-encode any 0.7 files
+that use `--compressor noop`.
+
+`--fields` now accepts exactly two names (`TIME,VALUE`); extra names are a usage
+error instead of being silently ignored.
 
 ### Library
 
