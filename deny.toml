@@ -4,6 +4,9 @@ yanked = "deny"
 ignore = [
     # bincode is unmaintained; replaced in a follow-up PR.
     { id = "RUSTSEC-2025-0141", reason = "replaced in a follow-up PR" },
+    # chrono is used by vsri and appears in its public API (start_day_ts), so
+    # replacing it is a breaking change that does not belong in this PR.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no safe upgrade; tracked separately" },
 ]
 
 [licenses]
