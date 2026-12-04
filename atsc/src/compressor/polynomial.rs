@@ -152,6 +152,17 @@ fn decode_point_count<D: BincodeDecoder>(decoder: &mut D) -> Result<usize, Binco
     Ok(point_count)
 }
 
+/// Number of points `compress_hinted` stores for `data_len` samples at `step`:
+/// one per step, plus the final sample when the stride does not land on it.
+fn stored_point_count(data_len: usize, step: usize) -> usize {
+    let strided = data_len.div_ceil(step);
+    if data_len.saturating_sub(1) % step == 0 {
+        strided
+    } else {
+        strided + 1
+    }
+}
+
 fn checked_v1_point_count(encoded: u64) -> Result<usize, BincodeDecodeError> {
     let point_count =
         usize::try_from(encoded).map_err(|_| BincodeDecodeError::OutsideUsizeRange(encoded))?;
@@ -255,8 +266,17 @@ impl Polynomial {
                 // We can't hit the target, store everything
                 _ => {
                     self.compress_hinted(data, data_len);
-                    // if we store everything, there is no error
-                    current_err = 0.0;
+                    if self.data_points.len() == data_len {
+                        // if we store everything, there is no error
+                        current_err = 0.0;
+                    } else {
+                        // Capped at MAX_V1_POINT_COUNT points, so the error is real
+                        let out_data = match method {
+                            Method::CatmullRom => self.polynomial_to_data(data_len),
+                            Method::Idw => self.idw_to_data(data_len),
+                        };
+                        current_err = calculate_error(data, &out_data);
+                    }
                     break;
                 }
             }
@@ -286,7 +306,13 @@ impl Polynomial {
         // Instead of calculation, we use the provided count
         let point_count = points;
         // Step size
-        let step = (data_len / point_count).max(1);
+        let mut step = (data_len / point_count).max(1);
+        // The BRO v1 decoder rejects more than MAX_V1_POINT_COUNT points, so widen
+        // the step when needed. This only lowers the fit; a bounded caller then
+        // sees the real error instead of an undecodable stream.
+        if stored_point_count(data_len, step) > MAX_V1_POINT_COUNT {
+            step = data_len.div_ceil(MAX_V1_POINT_COUNT - 1);
+        }
         // I can calculate the positions from here
         let mut points: Vec<f64> = (0..data_len).step_by(step).map(|f| f as f64).collect();
         // Pushing the last value if needed (and if data is not empty)
@@ -802,5 +828,40 @@ mod tests {
                 1, 3, 0, 0, 0, 0, 0, 0, 0, 240, 63, 0, 0, 0, 0, 0, 0, 240, 63, 1
             ]
         );
+    }
+
+    #[test]
+    fn stored_points_never_exceed_v1_maximum() {
+        for data_len in [1, 2, 3, MAX_V1_POINT_COUNT, MAX_V1_POINT_COUNT + 1, 200_000] {
+            let data: Vec<f64> = (0..data_len).map(|i| (i % 97) as f64).collect();
+            let mut poly = Polynomial::new(
+                data_len,
+                0.0,
+                96.0,
+                PolynomialType::Polynomial,
+                Bitdepth::F64,
+            );
+            poly.compress_hinted(&data, data_len);
+            assert!(
+                poly.data_points.len() <= MAX_V1_POINT_COUNT,
+                "{data_len} samples stored {} points",
+                poly.data_points.len()
+            );
+            assert_eq!(
+                poly.data_points.len(),
+                stored_point_count(data_len, poly.point_step as usize)
+            );
+        }
+    }
+
+    #[test]
+    fn stored_point_count_matches_compress_hinted_layout() {
+        // Exact store-all keeps every sample when it fits the v1 maximum.
+        assert_eq!(stored_point_count(1000, 1), 1000);
+        // Stride lands on the last sample: 0, 3, 6, 9.
+        assert_eq!(stored_point_count(10, 3), 4);
+        // Stride misses the last sample: 0, 4, 8, plus 9 appended.
+        assert_eq!(stored_point_count(10, 4), 4);
+        assert_eq!(stored_point_count(9, 4), 3);
     }
 }

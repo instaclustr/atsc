@@ -102,6 +102,11 @@ error instead of being silently ignored.
   the bound, so in strict mode the sampling speed
   (`-c/--compression-selection-sample-level`) does not change the selected
   codec.
+- Polynomial and IDW frames store at most 131,072 points, the most the BRO v1
+  decoder accepts. Chunks larger than that use a wider point spacing, so a
+  bounded compression of a large chunk can miss its error bound (strict
+  encoders report `ErrorBoundNotMet`) instead of writing a stream that cannot
+  be decoded.
 
 ### CLI
 

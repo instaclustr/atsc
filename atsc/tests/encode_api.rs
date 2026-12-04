@@ -389,3 +389,44 @@ fn infallible_stream_wrapper_panics_before_a_256th_frame_mutates_state() {
     assert_eq!(stream.header.get_frame_count(), u8::MAX);
     assert_eq!(stream.clone().to_bytes(), serialized);
 }
+
+#[test]
+fn polynomial_chunk_over_v1_point_maximum_still_decodes() {
+    // Store-all used to write 200k points, which the v1 decoder rejects.
+    // Pseudo-random samples that a few points cannot fit, so the bounded
+    // codec falls back to storing every sample.
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let samples: Vec<f64> = (0..200_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % 1_000_000) as f64 / 1000.0
+        })
+        .collect();
+
+    let mut best_effort = CompressedStream::new();
+    best_effort.compress_chunk_bounded_with(
+        &samples,
+        Compressor::Polynomial,
+        0.03,
+        FASTEST_SELECTION,
+    );
+    let decoded = CompressedStream::try_from_bytes(&best_effort.to_bytes())
+        .expect("stream header must parse")
+        .try_decompress()
+        .expect("best-effort polynomial stream must decode");
+    assert_eq!(decoded.len(), samples.len());
+
+    let mut strict = CompressedStream::new();
+    match strict.try_compress_chunk_bounded_with(
+        &samples,
+        Compressor::Polynomial,
+        0.03,
+        FASTEST_SELECTION,
+    ) {
+        Ok(()) => assert_stream_meets_bound(&strict, &samples, 0.03),
+        Err(EncodeError::ErrorBoundNotMet { .. }) => {}
+        Err(other) => panic!("unexpected strict error: {other:?}"),
+    }
+}
