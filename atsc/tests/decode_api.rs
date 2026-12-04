@@ -9,7 +9,7 @@ use atsc::{
     },
     data::CompressedStream,
     decoder::{Decoder, FrameInfo},
-    error::{DecodeError, DecodeLimits},
+    error::{DecodeError, DecodeLimits, MAX_FRAME_SAMPLES},
     optimizer::utils::Bitdepth,
 };
 use bincode::Encode;
@@ -115,16 +115,21 @@ fn stream_from_encoded_frames(frames: Vec<EncodedFrame>) -> CompressedStream {
     stream_from_encoded_frames_with_limits(frames, DecodeLimits::default())
 }
 
-fn stream_from_encoded_frames_with_limits(
-    frames: Vec<EncodedFrame>,
-    limits: DecodeLimits,
-) -> CompressedStream {
+fn encoded_frames_bytes(frames: Vec<EncodedFrame>) -> Vec<u8> {
     let mut bytes = b"BRRO".to_vec();
     bytes.extend_from_slice(&1_u32.to_le_bytes());
     bytes.push(frames.len() as u8);
     bincode::encode_into_std_write(frames, &mut bytes, BinConfig::get())
         .expect("test frames must encode");
-    CompressedStream::try_from_bytes_with_limits(&bytes, limits).expect("test stream must parse")
+    bytes
+}
+
+fn stream_from_encoded_frames_with_limits(
+    frames: Vec<EncodedFrame>,
+    limits: DecodeLimits,
+) -> CompressedStream {
+    CompressedStream::try_from_bytes_with_limits(&encoded_frames_bytes(frames), limits)
+        .expect("test stream must parse")
 }
 
 fn huge_constant_stream() -> CompressedStream {
@@ -137,6 +142,7 @@ fn huge_constant_stream() -> CompressedStream {
         }],
         DecodeLimits {
             max_samples: usize::MAX,
+            max_frame_samples: usize::MAX,
             ..DecodeLimits::default()
         },
     )
@@ -1282,4 +1288,67 @@ fn frame_size_is_opaque_legacy_metadata_and_does_not_affect_decoding() {
     }]);
 
     assert_eq!(stream.try_decompress().unwrap(), [7.0, 7.0, 7.0]);
+}
+
+fn constant_frame(sample_count: usize) -> EncodedFrame {
+    EncodedFrame {
+        frame_size: 0,
+        sample_count,
+        compressor: Compressor::Constant,
+        data: Constant::new(sample_count, 7.0, Bitdepth::U8).to_bytes(),
+    }
+}
+
+#[test]
+fn frame_above_the_default_sample_maximum_is_rejected() {
+    let bytes = encoded_frames_bytes(vec![
+        constant_frame(MAX_FRAME_SAMPLES),
+        constant_frame(MAX_FRAME_SAMPLES + 1),
+    ]);
+
+    assert!(matches!(
+        CompressedStream::try_from_bytes(&bytes),
+        Err(DecodeError::FrameSampleLimitExceeded {
+            index: 1,
+            actual,
+            limit,
+        }) if actual == MAX_FRAME_SAMPLES + 1 && limit == MAX_FRAME_SAMPLES
+    ));
+}
+
+#[test]
+fn frame_at_the_default_sample_maximum_is_accepted() {
+    let bytes = encoded_frames_bytes(vec![constant_frame(MAX_FRAME_SAMPLES)]);
+    let stream = CompressedStream::try_from_bytes(&bytes).expect("maximum frame must parse");
+    assert_eq!(stream.sample_count(), MAX_FRAME_SAMPLES);
+}
+
+#[test]
+fn frame_sample_limit_is_configurable() {
+    let bytes = encoded_frames_bytes(vec![constant_frame(2000)]);
+
+    assert!(matches!(
+        CompressedStream::try_from_bytes_with_limits(
+            &bytes,
+            DecodeLimits {
+                max_frame_samples: 1999,
+                ..DecodeLimits::default()
+            },
+        ),
+        Err(DecodeError::FrameSampleLimitExceeded {
+            index: 0,
+            actual: 2000,
+            limit: 1999,
+        })
+    ));
+    assert!(
+        CompressedStream::try_from_bytes_with_limits(
+            &bytes,
+            DecodeLimits {
+                max_frame_samples: 2000,
+                ..DecodeLimits::default()
+            },
+        )
+        .is_ok()
+    );
 }

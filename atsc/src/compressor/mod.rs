@@ -19,7 +19,7 @@ use bincode::{Decode, Encode};
 
 use crate::{
     decoder::Decoder,
-    error::{DecodeError, EncodeError, validate_encode_input},
+    error::{DecodeError, EncodeError, validate_frame_input, validate_frame_len},
     frame::BoundPolicy,
     optimizer::utils::DataStats,
     utils::is_decomposable,
@@ -71,6 +71,7 @@ impl CompressorResult {
 
 impl Compressor {
     pub fn compress(&self, data: &[f64]) -> Vec<u8> {
+        validate_frame_len(data.len()).expect("frame is larger than the BRO v1 maximum");
         let stats = DataStats::new(data);
         match self {
             Compressor::Noop => noop(data),
@@ -104,7 +105,7 @@ impl Compressor {
         max_error: f64,
         policy: BoundPolicy,
     ) -> Result<Vec<u8>, EncodeError> {
-        validate_encode_input(data)?;
+        validate_frame_input(data)?;
         if *self == Compressor::Auto {
             return Err(EncodeError::UnsupportedCompressor {
                 codec: *self,

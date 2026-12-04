@@ -16,7 +16,7 @@ limitations under the License.
 
 use crate::compressor::{BinConfig, Compressor};
 use crate::decoder::{Decoder, FrameInfo, FrameInfoIter};
-use crate::error::{DecodeError, DecodeLimits, EncodeError, validate_encode_input};
+use crate::error::{DecodeError, DecodeLimits, EncodeError, validate_frame_input};
 use crate::frame::{BorrowedFrame, BoundPolicy, CompressorFrame};
 use crate::header::CompressorHeader;
 //use bincode::{Decode, Encode};
@@ -105,7 +105,7 @@ impl CompressedStream {
         compression_speed: usize,
         policy: BoundPolicy,
     ) -> Result<(), EncodeError> {
-        validate_encode_input(chunk)?;
+        validate_frame_input(chunk)?;
         self.ensure_frame_available()?;
         debug!("Compressing chunk bounded with a max error of {max_error}");
         let mut compressor_frame = CompressorFrame::new(Some(compressor));
@@ -213,7 +213,14 @@ impl CompressedStream {
         }
 
         let mut samples = 0_usize;
-        for frame in &borrowed_frames {
+        for (index, frame) in borrowed_frames.iter().enumerate() {
+            if frame.sample_count() > limits.max_frame_samples {
+                return Err(DecodeError::FrameSampleLimitExceeded {
+                    index,
+                    actual: frame.sample_count(),
+                    limit: limits.max_frame_samples,
+                });
+            }
             samples = samples.checked_add(frame.sample_count()).ok_or(
                 DecodeError::SampleLimitExceeded {
                     actual: usize::MAX,

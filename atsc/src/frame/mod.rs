@@ -17,7 +17,7 @@ limitations under the License.
 use crate::{
     compressor::{Compressor, CompressorResult},
     decoder::Decoder,
-    error::{DecodeError, EncodeError, validate_encode_input},
+    error::{DecodeError, EncodeError, validate_frame_input},
     optimizer::utils::DataStats,
 };
 use bincode::{BorrowDecode, Decode, Encode};
@@ -189,7 +189,7 @@ impl CompressorFrame {
         max_error: f32,
         policy: BoundPolicy,
     ) -> Result<(), EncodeError> {
-        validate_encode_input(data)?;
+        validate_frame_input(data)?;
         if self.compressor == Compressor::Auto {
             return Err(EncodeError::UnsupportedCompressor {
                 codec: self.compressor,
@@ -236,7 +236,7 @@ impl CompressorFrame {
         compression_speed: usize,
         policy: BoundPolicy,
     ) -> Result<(), EncodeError> {
-        validate_encode_input(data)?;
+        validate_frame_input(data)?;
         // Speed factor limits the amount of data that is sampled to calculate the best compressor.
         // We need enough samples to do decent compression, minimum is 128 (2^7)
         let data_sample = *COMPRESSION_SPEED.get(compression_speed).ok_or(

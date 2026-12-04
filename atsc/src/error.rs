@@ -16,6 +16,15 @@ limitations under the License.
 
 use crate::compressor::Compressor;
 
+/// Most samples one BRO v1 frame may hold.
+///
+/// The optimizer already cuts input into frames of at most this size. The
+/// encoders reject larger frames and the decoder rejects them by default
+/// (`DecodeLimits::max_frame_samples`), so a stream the library writes is one
+/// it can read. The limit also keeps FFT bins within `u16` positions and
+/// Polynomial/IDW point counts and strides within what their payloads store.
+pub const MAX_FRAME_SAMPLES: usize = 131_072;
+
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum EncodeError {
     #[error("compression input must not be empty")]
@@ -24,6 +33,8 @@ pub enum EncodeError {
     NonFiniteInput { index: usize },
     #[error("BRO v1 supports at most {limit} frames")]
     FrameLimitExceeded { limit: usize },
+    #[error("a BRO v1 frame holds at most {limit} samples, got {actual}")]
+    FrameTooLarge { actual: usize, limit: usize },
     #[error(
         "{codec:?} compression did not meet error bound {requested}: actual error was {actual}"
     )]
@@ -39,6 +50,24 @@ pub enum EncodeError {
         codec: Compressor,
         operation: &'static str,
     },
+}
+
+/// Rejects a frame that is longer than [`MAX_FRAME_SAMPLES`].
+pub(crate) fn validate_frame_len(len: usize) -> Result<(), EncodeError> {
+    if len > MAX_FRAME_SAMPLES {
+        return Err(EncodeError::FrameTooLarge {
+            actual: len,
+            limit: MAX_FRAME_SAMPLES,
+        });
+    }
+    Ok(())
+}
+
+/// Input checks for compressing one frame: non-empty, finite, and not larger
+/// than [`MAX_FRAME_SAMPLES`].
+pub(crate) fn validate_frame_input(data: &[f64]) -> Result<(), EncodeError> {
+    validate_frame_len(data.len())?;
+    validate_encode_input(data)
 }
 
 pub(crate) fn validate_encode_input(data: &[f64]) -> Result<(), EncodeError> {
@@ -69,6 +98,12 @@ pub enum DecodeError {
     FrameLimitExceeded { actual: usize, limit: usize },
     #[error("stream contains {actual} samples, above configured limit {limit}")]
     SampleLimitExceeded { actual: usize, limit: usize },
+    #[error("frame {index} holds {actual} samples, above configured per-frame limit {limit}")]
+    FrameSampleLimitExceeded {
+        index: usize,
+        actual: usize,
+        limit: usize,
+    },
     #[error("could not allocate capacity for {requested} items while decoding {context}")]
     AllocationFailed {
         context: &'static str,
@@ -118,7 +153,10 @@ pub(crate) fn reserve_decode<T>(
 pub struct DecodeLimits {
     pub max_input_bytes: usize,
     pub max_frames: usize,
+    /// Most samples in the whole stream.
     pub max_samples: usize,
+    /// Most samples in a single frame.
+    pub max_frame_samples: usize,
 }
 
 impl Default for DecodeLimits {
@@ -126,7 +164,8 @@ impl Default for DecodeLimits {
         Self {
             max_input_bytes: 256 * 1024 * 1024,
             max_frames: u8::MAX as usize,
-            max_samples: 131_072 * u8::MAX as usize,
+            max_samples: MAX_FRAME_SAMPLES * u8::MAX as usize,
+            max_frame_samples: MAX_FRAME_SAMPLES,
         }
     }
 }

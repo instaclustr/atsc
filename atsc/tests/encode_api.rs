@@ -1,8 +1,12 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use atsc::{
-    compressor::Compressor, data::CompressedStream, error::EncodeError, frame::CompressorFrame,
-    optimizer::OptimizerPlan, utils::error::calculate_error,
+    compressor::Compressor,
+    data::CompressedStream,
+    error::{EncodeError, MAX_FRAME_SAMPLES},
+    frame::CompressorFrame,
+    optimizer::OptimizerPlan,
+    utils::error::calculate_error,
 };
 
 const FRAME_SIZE: usize = 131_072;
@@ -390,43 +394,106 @@ fn infallible_stream_wrapper_panics_before_a_256th_frame_mutates_state() {
     assert_eq!(stream.clone().to_bytes(), serialized);
 }
 
+const FORCED_CODECS: [Compressor; 6] = [
+    Compressor::Noop,
+    Compressor::Constant,
+    Compressor::RLE,
+    Compressor::FFT,
+    Compressor::Polynomial,
+    Compressor::Idw,
+];
+
+fn oversized_frame() -> Vec<f64> {
+    (0..=MAX_FRAME_SAMPLES).map(|i| (i % 7) as f64).collect()
+}
+
+fn frame_too_large() -> EncodeError {
+    EncodeError::FrameTooLarge {
+        actual: MAX_FRAME_SAMPLES + 1,
+        limit: MAX_FRAME_SAMPLES,
+    }
+}
+
 #[test]
-fn polynomial_chunk_over_v1_point_maximum_still_decodes() {
-    // Store-all used to write 200k points, which the v1 decoder rejects.
-    // Pseudo-random samples that a few points cannot fit, so the bounded
-    // codec falls back to storing every sample.
-    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
-    let samples: Vec<f64> = (0..200_000)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state % 1_000_000) as f64 / 1000.0
-        })
+fn strict_encoders_reject_frames_over_the_v1_sample_maximum() {
+    let samples = oversized_frame();
+
+    for codec in FORCED_CODECS.into_iter().chain([Compressor::Auto]) {
+        let mut stream = CompressedStream::new();
+        assert_eq!(
+            stream.try_compress_chunk_bounded_with(&samples, codec, MAX_ERROR, FASTEST_SELECTION),
+            Err(frame_too_large()),
+            "{codec:?}"
+        );
+        assert_stream_is_empty(&stream);
+    }
+
+    for codec in FORCED_CODECS {
+        assert_eq!(
+            codec.try_compress_bounded(&samples, f64::from(MAX_ERROR)),
+            Err(frame_too_large()),
+            "{codec:?}"
+        );
+        assert_eq!(
+            CompressorFrame::new(Some(codec)).try_compress_bounded(&samples, MAX_ERROR),
+            Err(frame_too_large()),
+            "{codec:?}"
+        );
+    }
+    assert_eq!(
+        CompressorFrame::new(Some(Compressor::Auto)).try_compress_best(
+            &samples,
+            MAX_ERROR,
+            FASTEST_SELECTION
+        ),
+        Err(frame_too_large())
+    );
+}
+
+#[test]
+fn infallible_encoders_panic_on_frames_over_the_v1_sample_maximum_without_mutating_the_stream() {
+    let samples = oversized_frame();
+
+    for codec in FORCED_CODECS {
+        let mut stream = CompressedStream::new();
+        catch_unwind(AssertUnwindSafe(|| {
+            stream.compress_chunk_with(&samples, codec);
+        }))
+        .expect_err("unbounded wrapper must reject an oversized frame");
+        assert_stream_is_empty(&stream);
+
+        let mut stream = CompressedStream::new();
+        catch_unwind(AssertUnwindSafe(|| {
+            stream.compress_chunk_bounded_with(&samples, codec, MAX_ERROR, FASTEST_SELECTION);
+        }))
+        .expect_err("best-effort wrapper must reject an oversized frame");
+        assert_stream_is_empty(&stream);
+
+        catch_unwind(AssertUnwindSafe(|| codec.compress(&samples)))
+            .expect_err("codec compress must reject an oversized frame");
+    }
+
+    let mut stream = CompressedStream::new();
+    catch_unwind(AssertUnwindSafe(|| stream.compress_chunk(&samples)))
+        .expect_err("default compress_chunk must reject an oversized frame");
+    assert_stream_is_empty(&stream);
+}
+
+#[test]
+fn lossless_frames_at_the_v1_sample_maximum_round_trip() {
+    let samples: Vec<f64> = (0..MAX_FRAME_SAMPLES)
+        .map(|i| (i / 3 % 11) as f64)
         .collect();
 
-    let mut best_effort = CompressedStream::new();
-    best_effort.compress_chunk_bounded_with(
-        &samples,
-        Compressor::Polynomial,
-        0.03,
-        FASTEST_SELECTION,
-    );
-    let decoded = CompressedStream::try_from_bytes(&best_effort.to_bytes())
-        .expect("stream header must parse")
-        .try_decompress()
-        .expect("best-effort polynomial stream must decode");
-    assert_eq!(decoded.len(), samples.len());
-
-    let mut strict = CompressedStream::new();
-    match strict.try_compress_chunk_bounded_with(
-        &samples,
-        Compressor::Polynomial,
-        0.03,
-        FASTEST_SELECTION,
-    ) {
-        Ok(()) => assert_stream_meets_bound(&strict, &samples, 0.03),
-        Err(EncodeError::ErrorBoundNotMet { .. }) => {}
-        Err(other) => panic!("unexpected strict error: {other:?}"),
+    for codec in [Compressor::Noop, Compressor::RLE] {
+        let mut stream = CompressedStream::new();
+        stream
+            .try_compress_chunk_bounded_with(&samples, codec, MAX_ERROR, FASTEST_SELECTION)
+            .unwrap_or_else(|error| panic!("{codec:?}: {error}"));
+        let decoded = CompressedStream::try_from_bytes(&stream.to_bytes())
+            .unwrap_or_else(|error| panic!("{codec:?}: {error}"))
+            .try_decompress()
+            .unwrap_or_else(|error| panic!("{codec:?}: {error}"));
+        assert_eq!(decoded, samples, "{codec:?}");
     }
 }

@@ -102,11 +102,17 @@ error instead of being silently ignored.
   the bound, so in strict mode the sampling speed
   (`-c/--compression-selection-sample-level`) does not change the selected
   codec.
-- Polynomial and IDW frames store at most 131,072 points, the most the BRO v1
-  decoder accepts. Chunks larger than that use a wider point spacing, so a
-  bounded compression of a large chunk can miss its error bound (strict
-  encoders report `ErrorBoundNotMet`) instead of writing a stream that cannot
-  be decoded.
+- A BRO v1 frame holds at most `MAX_FRAME_SAMPLES` (131,072) samples, the size
+  the optimizer already cuts input into. Every encoder rejects a larger frame
+  before the stream changes: the `try_*` methods return
+  `EncodeError::FrameTooLarge`, and the infallible methods panic. The decoder
+  rejects such a frame by default with `DecodeError::FrameSampleLimitExceeded`;
+  `DecodeLimits::max_frame_samples` (new field) relaxes this. Together with the
+  255-frame limit this keeps a written stream within the default
+  `DecodeLimits::max_samples`, and keeps FFT positions, Polynomial/IDW point
+  counts and point steps inside what their payloads can store. Before, the
+  library could write streams it could not read back, such as a Polynomial
+  frame of more than 131,072 points or a chunk over the stream sample limit.
 
 ### CLI
 
