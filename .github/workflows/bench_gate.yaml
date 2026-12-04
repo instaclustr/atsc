@@ -1,0 +1,52 @@
+name: Benchmark gate
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench_gate_${{ github.head_ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # A benchmark more than this much slower than main fails the job. Shared CI
+  # runners are noisy, so this catches large regressions (like a bad inlining
+  # or LTO change), not small ones.
+  BENCH_REGRESSION_THRESHOLD: "0.25"
+  BENCH_ARGS: --noplot --warm-up-time 2 --measurement-time 5 --sample-size 50
+
+jobs:
+  decompression_bench:
+    name: Decompression benchmark vs main
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Check out the base branch
+        run: git worktree add ../base "origin/${{ github.base_ref }}"
+      - name: Check the base branch has the benchmark
+        id: base
+        run: |
+          if [ -f ../base/atsc/benches/decompression_bench.rs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${{ github.base_ref }} has no decompression benchmark yet; nothing to compare against."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Benchmark the base branch
+        if: steps.base.outputs.present == 'true'
+        working-directory: ../base
+        # Share one target directory so Criterion's saved baseline is visible to the PR run.
+        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo bench -p atsc --bench decompression_bench -- $BENCH_ARGS --save-baseline base
+      - name: Benchmark the pull request against the base
+        if: steps.base.outputs.present == 'true'
+        run: cargo bench -p atsc --bench decompression_bench -- $BENCH_ARGS --baseline base
+      - name: Fail on regressions
+        if: steps.base.outputs.present == 'true'
+        run: python3 .github/scripts/bench_gate.py target/criterion "$BENCH_REGRESSION_THRESHOLD"

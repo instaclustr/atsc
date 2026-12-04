@@ -16,6 +16,7 @@ limitations under the License.
 
 use crate::{
     compressor::Compressor,
+    error::{EncodeError, MAX_FRAME_SAMPLES, validate_encode_input},
     utils::{f64_to_u64, prev_power_of_two},
 };
 
@@ -24,7 +25,7 @@ pub mod utils;
 /// Max Frame size, this can aprox. 36h of data at 1point/sec rate, a little more than 1 week at 1point/5sec
 /// and 1 month (30 days) at 1 point/20sec.
 /// This would be aprox. 1MB of Raw data (131072 * 64bits).
-const MAX_FRAME_SIZE: usize = 131072; // 2^17
+const MAX_FRAME_SIZE: usize = MAX_FRAME_SAMPLES; // 2^17
 /// The Min frame size is one that allows our compressors potentially achieve 100x compression. Currently the most
 /// limited one is the FFT compressor, that needs 3 frequencies at minimum, 3x100 = 300, next power of 2 is 512.
 const MIN_FRAME_SIZE: usize = 512; // 2^9
@@ -44,8 +45,22 @@ pub struct OptimizerPlan {
 
 impl OptimizerPlan {
     /// Creates an optimal data compression plan
+    ///
+    /// Non-finite samples are dropped, as in v0.7; [`Self::try_plan`] rejects
+    /// them instead. Panics if no samples remain.
     pub fn plan(data: &[f64]) -> Self {
         let c_data = OptimizerPlan::clean_data(data);
+        validate_encode_input(&c_data).expect("optimizer planning failed");
+        OptimizerPlan::from_clean_data(c_data)
+    }
+
+    /// Creates an optimal compression plan after validating all input samples.
+    pub fn try_plan(data: &[f64]) -> Result<Self, EncodeError> {
+        validate_encode_input(data)?;
+        Ok(OptimizerPlan::from_clean_data(data.to_vec()))
+    }
+
+    fn from_clean_data(c_data: Vec<f64>) -> Self {
         let chunks = OptimizerPlan::get_chunks_sizes(c_data.len());
         let optimizer = OptimizerPlan::assign_compressor(&c_data, &chunks, None);
         OptimizerPlan {
